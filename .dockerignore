@@ -1,0 +1,29 @@
+# Keep the build context small and never ship secrets or local junk.
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+*.log
+*.test
+*.out
+coverage.*
+
+# local build output / editor
+casino-backend
+.idea
+.vscode
+.claude
+
+# Docker/compose meta (not needed inside the image)
+Dockerfile
+.dockerignore
+docker-compose.yml
+Makefile
+README.md
+
+# stray files accidentally created in the repo root
+of -i *
+ql host=*
+ycopg*
+ys

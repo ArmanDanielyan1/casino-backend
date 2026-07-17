@@ -1,0 +1,83 @@
+# Full local stack for the casino test project: Postgres + Go backend + React
+# frontend (built and served by nginx). Bring it all up with `make up`.
+#
+# The frontend git repo is a sibling of this one, so its build context is
+# ../casino-frontend. Ports match local dev (backend 8080, frontend 3000) so the
+# browser's hard-coded http://localhost:8080 API calls keep working — stop any
+# local `go run`/`npm run dev` first, or those ports will already be taken.
+
+services:
+  db:
+    image: postgres:16-alpine
+    # wal_level=logical enables logical replication (a live mirror of this DB).
+    command: ["postgres", "-c", "wal_level=logical"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: casino
+    ports:
+      - "5433:5432" # host 5433 → avoids clashing with a local Postgres on 5432
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d casino"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build:
+      context: .
+    image: casino-backend:latest
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: casino
+      # Falls back to a demo secret; override by putting these in .env.
+      JWT_SECRET: ${JWT_SECRET:-casino-demo-secret}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  # One-shot demo-data seeder. Reuses the backend image, just runs the seed
+  # binary instead of the server. Held behind a profile so `up` doesn't start
+  # it; `make up`/`make seed` invoke it explicitly with `compose run`.
+  seed:
+    image: casino-backend:latest
+    command: ["/app/seed"]
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: casino
+    depends_on:
+      db:
+        condition: service_healthy
+    profiles: ["tools"]
+    restart: "no"
+
+  frontend:
+    build:
+      context: ../casino-frontend
+    image: casino-frontend:latest
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  db-data:
